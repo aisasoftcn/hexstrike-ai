@@ -1,0 +1,9 @@
+__pycache__/
+*.pyc
+.pytest_cache/
+hexstrike.log
+hexstrike_server_*.py
+tests/
+assets/
+README.md
+hexstrike-ai-mcp.json

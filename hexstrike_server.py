@@ -94,6 +94,38 @@ logger = logging.getLogger(__name__)
 app = Flask(__name__)
 app.config['JSON_SORT_KEYS'] = False
 
+# ============================================================================
+# GUixu sandbox whitelist guard (开-A-02, default OFF for upstream parity)
+# Sandbox image enables it via env:
+#   HEXSTRIKE_SANDBOX_DENY_ALL=1
+#   HEXSTRIKE_SANDBOX_WHITELIST=nmap,gobuster,...   (recon/fingerprint only)
+# When enabled: /health and whitelisted /api/tools/<name> pass; EVERYTHING else
+# (including /api/command, /api/files/*, /api/payloads/*, exploit tools) -> 403.
+# ============================================================================
+_SANDBOX_DENY_ALL = os.environ.get('HEXSTRIKE_SANDBOX_DENY_ALL', '0') == '1'
+_SANDBOX_WHITELIST = {
+    t.strip().lower()
+    for t in os.environ.get('HEXSTRIKE_SANDBOX_WHITELIST', '').split(',')
+    if t.strip()
+}
+
+
+@app.before_request
+def _guixu_sandbox_whitelist_guard():
+    if not _SANDBOX_DENY_ALL:
+        return None
+    path = request.path or ''
+    if path == '/health':
+        return None
+    m = re.match(r'^/api/tools/([A-Za-z0-9_-]+)/?$', path)
+    if m and m.group(1).lower() in _SANDBOX_WHITELIST:
+        return None
+    return jsonify({
+        'error': 'tool disabled by sandbox whitelist (recon-only profile)',
+        'code': 'E_TOOL_DISABLED',
+        'path': path,
+    }), 403
+
 # API Configuration
 API_PORT = int(os.environ.get('HEXSTRIKE_PORT', 8888))
 API_HOST = os.environ.get('HEXSTRIKE_HOST', '127.0.0.1')

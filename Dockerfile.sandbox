@@ -1,0 +1,34 @@
+# Guixu HexStrike sandbox image (task 开-A-02)
+# Security baseline (docs/安全隔离方案.md 2.2):
+#   - non-root uid 10001; run with --read-only + tmpfs /tmp
+#   - run with --cap-drop ALL --security-opt no-new-privileges:true
+#   - run with --cpus 2 --memory 2g --pids-limit 512
+#   - zero platform credentials; egress only via internal tool-net -> mitmproxy
+# Whitelist: recon/fingerprint tools only (HEXSTRIKE_SANDBOX_DENY_ALL=1 default-deny).
+FROM python:3.12-slim
+
+ENV PYTHONDONTWRITEBYTECODE=1 \
+    PYTHONUNBUFFERED=1 \
+    PIP_NO_CACHE_DIR=1 \
+    HEXSTRIKE_HOST=0.0.0.0 \
+    HEXSTRIKE_PORT=8888 \
+    HEXSTRIKE_SANDBOX_DENY_ALL=1 \
+    HEXSTRIKE_SANDBOX_WHITELIST=nmap,gobuster,dirb,dirsearch,ffuf,subfinder,httpx,katana,wafw00f
+
+# Minimal recon binaries only (no exploit / binary-analysis / cloud tooling)
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends nmap curl ca-certificates \
+    && rm -rf /var/lib/apt/lists/*
+
+COPY requirements-sandbox.txt /opt/hexstrike/requirements-sandbox.txt
+RUN pip install --no-cache-dir -r /opt/hexstrike/requirements-sandbox.txt
+
+RUN useradd --uid 10001 --create-home --shell /usr/sbin/nologin sandbox
+WORKDIR /opt/hexstrike
+COPY hexstrike_server.py /opt/hexstrike/hexstrike_server.py
+RUN chown -R root:root /opt/hexstrike && chmod -R a-w /opt/hexstrike
+USER 10001
+# /tmp is the only writable path at runtime (tmpfs); logs fall back to console on read-only cwd
+WORKDIR /tmp
+EXPOSE 8888
+CMD ["python", "/opt/hexstrike/hexstrike_server.py"]
